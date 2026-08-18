@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
+import { TopNav } from "./components/TopNav";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -23,10 +24,10 @@ export async function generateMetadata(): Promise<Metadata> {
   const origin = host
     ? `${protocol}://${host}`
     : "https://track-your-hours.pages.dev";
-  const image = new URL("/og.png", origin).toString();
-  const title = "Track Your Hours — A timer that keeps going";
+  const image = new URL("/og-v2.png", origin).toString();
+  const title = "Track Your Hours — Keep showing up";
   const description =
-    "A calm, account-free time tracker for every activity you care about.";
+    "A calm, account-free tracker for your hours, activities, and mantra chanting.";
 
   return {
     title,
@@ -49,6 +50,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
+        <TopNav />
         {children}
       </body>
     </html>

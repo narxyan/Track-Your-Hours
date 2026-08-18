@@ -12,12 +12,31 @@ async function render(path = "/") {
   );
 }
 
-test("renders the timer product shell", async () => {
+test("renders the home overview", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /Track Your Hours/);
+  assert.match(html, /Keep showing up/);
+  assert.match(html, /Your activities/);
+  assert.match(html, /Chanting/);
+  assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
+});
+
+test("renders the hours workspace", async () => {
+  const response = await render("/hours");
+  assert.equal(response.status, 200);
+  const html = await response.text();
   assert.match(html, /00:00:00/);
   assert.match(html, /Start/);
-  assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
+  assert.match(html, /Reset/);
+});
+
+test("renders the chanting workspace", async () => {
+  const response = await render("/chanting");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /of 108/);
+  assert.match(html, /Chant/);
+  assert.match(html, /Completed malas/);
 });
