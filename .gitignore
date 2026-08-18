@@ -1,7 +1,5 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
-/node_modules
+# Dependencies
+/node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -10,32 +8,75 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
+# Build and test output
 /.next/
 /.vinext/
+/dist/
 /out/
-
-# misc
-.DS_Store
-*.pem
+/coverage/
+/outputs/
+/work/
 *.tsbuildinfo
 
-# debug
+# Local runtime and database state
+/.wrangler/
+/.dev.vars
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db
+*.db-shm
+*.db-wal
+
+# Local environment files. Commit examples only.
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Credentials and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+service-account*.json
+gcp-key*.json
+application_default_credentials.json
+
+# ChatGPT, Codex, and agent-only metadata
+/.openai/
+/.codex/
+/.chatgpt/
+/.agents/
+/AGENTS.md
+/CODEX.md
+
+# Google Cloud and Firebase local state
+/.gcloud/
+/.firebase/
+/.terraform/
+*.tfstate
+*.tfstate.*
+firebase-debug.log*
+.runtimeconfig.json
+
+# Other hosting-provider state
+/.vercel/
+
+# Logs and temporary files
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
 
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
-.vercel
-
-/dist/
-/.wrangler/
-/outputs/
-/work/
+# Editors and operating systems
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db

@@ -58,7 +58,7 @@ TRACKER_TEST_URL=http://localhost:3000 npm run test:security
 
 ## Deployment
 
-The project is configured for Cloudflare-compatible Sites hosting. The logical D1 binding is declared in `.openai/hosting.json`, and the migrations in `drizzle/` create the timer, chanting, and mala-history tables during deployment.
+The current runtime targets Cloudflare Workers and uses a D1 database binding named `DB`. The migrations in `drizzle/` create the timer, chanting, quota, and mala-history tables. Moving the application to another cloud requires replacing the D1 storage adapter and Worker runtime integration; do not deploy it to an ephemeral filesystem because tracked data would be lost.
 
 ## Production security
 

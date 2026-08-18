@@ -24,7 +24,7 @@ test("renders the home overview", async () => {
   assert.match(html, /Keep showing up/);
   assert.match(html, /Your activities/);
   assert.match(html, /Chanting/);
-  assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
+  assert.doesNotMatch(html, /react-loading-skeleton/i);
 });
 
 test("renders the hours workspace", async () => {
