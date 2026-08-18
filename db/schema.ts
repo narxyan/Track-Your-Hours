@@ -1,4 +1,10 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 export const timerStates = sqliteTable("timer_states", {
   keyHash: text("key_hash").primaryKey(),
@@ -28,5 +34,24 @@ export const malaRecords = sqliteTable(
       table.keyHash,
       table.completedAt,
     ),
+    uniqueIndex("idx_mala_records_key_sequence").on(
+      table.keyHash,
+      table.sequence,
+    ),
   ],
+);
+
+export const anonymousVaults = sqliteTable("anonymous_vaults", {
+  keyHash: text("key_hash").primaryKey(),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const creationLimits = sqliteTable(
+  "creation_limits",
+  {
+    bucketHash: text("bucket_hash").primaryKey(),
+    count: integer("count").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [index("idx_creation_limits_expires").on(table.expiresAt)],
 );

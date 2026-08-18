@@ -1,3 +1,10 @@
+import {
+  MAX_MALA_RECORDS_RETURNED,
+  MAX_TOTAL_MALAS,
+  isSafeTimestamp,
+  isUuidV4,
+} from "./data-constraints";
+
 export type MalaRecord = {
   id: string;
   sequence: number;
@@ -35,7 +42,8 @@ export function isChantingState(value: unknown): value is ChantingState {
     Number(state.currentCount) < 108 &&
     Number.isInteger(state.totalMalas) &&
     Number(state.totalMalas) >= 0 &&
-    typeof state.updatedAt === "number"
+    Number(state.totalMalas) <= MAX_TOTAL_MALAS &&
+    isSafeTimestamp(state.updatedAt)
   );
 }
 
@@ -43,10 +51,11 @@ export function isMalaRecord(value: unknown): value is MalaRecord {
   if (!value || typeof value !== "object") return false;
   const record = value as Partial<MalaRecord>;
   return (
-    typeof record.id === "string" &&
+    isUuidV4(record.id) &&
     Number.isInteger(record.sequence) &&
     Number(record.sequence) > 0 &&
-    typeof record.completedAt === "number"
+    Number(record.sequence) <= MAX_TOTAL_MALAS &&
+    isSafeTimestamp(record.completedAt)
   );
 }
 
@@ -56,7 +65,9 @@ export function parseChantingCache(value: string | null): ChantingCache | null {
     const parsed = JSON.parse(value) as Partial<ChantingCache>;
     if (!isChantingState(parsed.state)) return null;
     const records = Array.isArray(parsed.records)
-      ? parsed.records.filter(isMalaRecord)
+      ? parsed.records
+          .filter(isMalaRecord)
+          .slice(0, MAX_MALA_RECORDS_RETURNED)
       : [];
     return { state: parsed.state, records };
   } catch {

@@ -1,86 +1,111 @@
-import { readChantingState, writeChantingState } from "../../../db";
+import {
+  claimAnonymousVault,
+  readChantingState,
+  writeChantingState,
+} from "../../../db";
+import {
+  type ChantingState,
+  type MalaRecord,
+  isChantingState,
+  isMalaRecord,
+} from "../../../lib/chanting-state";
+import {
+  ApiError,
+  anonymousCreationBucket,
+  apiErrorResponse,
+  enforceRateLimit,
+  getRecoveryKey,
+  hashSecret,
+  jsonResponse,
+  readJsonBody,
+  requireSameOrigin,
+} from "../../../lib/server/security";
 
-function recoveryKey(request: Request) {
-  const authorization = request.headers.get("authorization") ?? "";
-  if (!authorization.startsWith("Bearer ")) return null;
-  const key = authorization.slice(7).trim();
-  return key.length >= 20 && key.length <= 200 ? key : null;
+const MAX_STATE_BYTES = 8 * 1024;
+
+function cleanState(state: ChantingState): ChantingState {
+  return {
+    version: 1,
+    currentCount: state.currentCount,
+    totalMalas: state.totalMalas,
+    updatedAt: state.updatedAt,
+  };
 }
 
-async function hashKey(key: string) {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(key),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
-
-function validState(value: unknown) {
-  if (!value || typeof value !== "object") return false;
-  const state = value as Record<string, unknown>;
-  return (
-    state.version === 1 &&
-    Number.isInteger(state.currentCount) &&
-    Number(state.currentCount) >= 0 &&
-    Number(state.currentCount) < 108 &&
-    Number.isInteger(state.totalMalas) &&
-    Number(state.totalMalas) >= 0 &&
-    typeof state.updatedAt === "number" &&
-    Number.isFinite(state.updatedAt)
-  );
-}
-
-function validRecord(value: unknown) {
-  if (value === undefined) return true;
-  if (!value || typeof value !== "object") return false;
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.id === "string" &&
-    record.id.length <= 200 &&
-    Number.isInteger(record.sequence) &&
-    Number(record.sequence) > 0 &&
-    typeof record.completedAt === "number" &&
-    Number.isFinite(record.completedAt)
-  );
+function cleanRecord(record: MalaRecord): MalaRecord {
+  return {
+    id: record.id,
+    sequence: record.sequence,
+    completedAt: record.completedAt,
+  };
 }
 
 export async function GET(request: Request) {
-  const key = recoveryKey(request);
-  if (!key) return Response.json({ error: "Recovery key required" }, { status: 401 });
   try {
-    const result = await readChantingState(await hashKey(key));
-    return Response.json({
-      state: result.state
-        ? { version: 1, ...result.state }
-        : null,
-      records: result.records,
-    });
-  } catch {
-    return Response.json({ error: "Chanting storage is unavailable" }, { status: 503 });
+    enforceRateLimit(request, "chanting:get", 120);
+    const key = getRecoveryKey(request);
+    if (!key) throw new ApiError(401, "A valid recovery key is required");
+
+    const result = await readChantingState(await hashSecret(key));
+    const candidateState = result.state
+      ? { version: 1 as const, ...result.state }
+      : null;
+    const state = isChantingState(candidateState)
+      ? cleanState(candidateState)
+      : null;
+    const records = result.records
+      .filter(isMalaRecord)
+      .map(cleanRecord);
+    return jsonResponse({ state, records });
+  } catch (error) {
+    return apiErrorResponse(error, "Chanting storage is unavailable");
   }
 }
 
 export async function PUT(request: Request) {
-  const key = recoveryKey(request);
-  if (!key) return Response.json({ error: "Recovery key required" }, { status: 401 });
   try {
-    const payload = (await request.json()) as { state?: unknown; record?: unknown };
-    if (!validState(payload.state) || !validRecord(payload.record)) {
-      return Response.json({ error: "Invalid chanting state" }, { status: 400 });
+    enforceRateLimit(request, "chanting:put", 240);
+    requireSameOrigin(request);
+    const key = getRecoveryKey(request);
+    if (!key) throw new ApiError(401, "A valid recovery key is required");
+
+    const payload = await readJsonBody(request, MAX_STATE_BYTES);
+    if (!payload || typeof payload !== "object" || !("state" in payload)) {
+      throw new ApiError(400, "Invalid chanting state");
     }
-    const state = payload.state as {
-      currentCount: number;
-      totalMalas: number;
-      updatedAt: number;
-    };
-    const record = payload.record as
-      | { id: string; sequence: number; completedAt: number }
-      | undefined;
-    await writeChantingState(await hashKey(key), state, record);
-    return Response.json({ saved: true });
-  } catch {
-    return Response.json({ error: "Chanting state could not be saved" }, { status: 503 });
+    const body = payload as { state?: unknown; record?: unknown };
+    if (!isChantingState(body.state)) {
+      throw new ApiError(400, "Invalid chanting state");
+    }
+    if (body.record !== undefined && !isMalaRecord(body.record)) {
+      throw new ApiError(400, "Invalid chanting record");
+    }
+    if (
+      body.record &&
+      (body.record.sequence > body.state.totalMalas ||
+        body.record.completedAt > body.state.updatedAt)
+    ) {
+      throw new ApiError(400, "Chanting record does not match the saved state");
+    }
+
+    const keyHash = await hashSecret(key);
+    const mayWrite = await claimAnonymousVault(
+      keyHash,
+      await anonymousCreationBucket(request),
+    );
+    if (!mayWrite) {
+      throw new ApiError(
+        429,
+        "Too many new anonymous vaults were created from this network. Try again later.",
+        { "Retry-After": "3600" },
+      );
+    }
+
+    const state = cleanState(body.state);
+    const record = body.record ? cleanRecord(body.record) : undefined;
+    await writeChantingState(keyHash, state, record);
+    return jsonResponse({ saved: true });
+  } catch (error) {
+    return apiErrorResponse(error, "Chanting state could not be saved");
   }
 }

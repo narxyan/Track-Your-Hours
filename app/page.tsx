@@ -55,10 +55,21 @@ export default function HomePage() {
       const [timersResult, chantingResult] = await Promise.allSettled([
         fetch("/api/timer-state", {
           headers: { Authorization: `Bearer ${key}` },
-        }).then((response) => (response.ok ? response.json() : null)),
+        }).then(async (response) =>
+          response.ok
+            ? ((await response.json()) as { state?: unknown })
+            : null,
+        ),
         fetch("/api/chanting-state", {
           headers: { Authorization: `Bearer ${key}` },
-        }).then((response) => (response.ok ? response.json() : null)),
+        }).then(async (response) =>
+          response.ok
+            ? ((await response.json()) as {
+                state?: unknown;
+                records?: unknown;
+              })
+            : null,
+        ),
       ]);
       if (cancelled) return;
       if (timersResult.status === "fulfilled") {

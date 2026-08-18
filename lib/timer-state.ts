@@ -1,3 +1,11 @@
+import {
+  MAX_ACTIVITIES,
+  isActivityId,
+  isSafeActivityName,
+  isSafeNonNegativeInteger,
+  isSafeTimestamp,
+} from "./data-constraints";
+
 export type Activity = {
   id: string;
   name: string;
@@ -48,20 +56,27 @@ export function elapsedMs(activity: Activity, now: number) {
 export function isTimerState(value: unknown): value is TimerState {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<TimerState>;
-  return (
+  if (!(
     candidate.version === 1 &&
-    typeof candidate.activeId === "string" &&
-    typeof candidate.updatedAt === "number" &&
+    isActivityId(candidate.activeId) &&
+    isSafeTimestamp(candidate.updatedAt) &&
     Array.isArray(candidate.activities) &&
     candidate.activities.length > 0 &&
+    candidate.activities.length <= MAX_ACTIVITIES &&
     candidate.activities.every(
       (activity) =>
         activity &&
-        typeof activity.id === "string" &&
-        typeof activity.name === "string" &&
-        typeof activity.accumulatedMs === "number" &&
-        (activity.startedAt === null || typeof activity.startedAt === "number"),
+        isActivityId(activity.id) &&
+        isSafeActivityName(activity.name) &&
+        isSafeNonNegativeInteger(activity.accumulatedMs) &&
+        (activity.startedAt === null || isSafeTimestamp(activity.startedAt)),
     )
+  )) return false;
+
+  const ids = candidate.activities.map((activity) => activity.id);
+  return (
+    new Set(ids).size === ids.length &&
+    ids.includes(candidate.activeId)
   );
 }
 

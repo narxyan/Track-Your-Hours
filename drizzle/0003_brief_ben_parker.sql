@@ -1,0 +1,1 @@
+CREATE INDEX `idx_creation_limits_expires` ON `creation_limits` (`expires_at`);

@@ -16,14 +16,27 @@ const geistMono = Geist_Mono({
 
 export async function generateMetadata(): Promise<Metadata> {
   const requestHeaders = await headers();
-  const host =
+  const requestedHost =
     requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
-  const protocol =
+  const requestedProtocol =
     requestHeaders.get("x-forwarded-proto") ??
-    (host?.startsWith("localhost") ? "http" : "https");
-  const origin = host
-    ? `${protocol}://${host}`
-    : "https://track-your-hours.pages.dev";
+    (requestedHost?.startsWith("localhost") ? "http" : "https");
+  const host =
+    requestedHost && /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(requestedHost)
+      ? requestedHost
+      : null;
+  const protocol =
+    requestedProtocol === "http" || requestedProtocol === "https"
+      ? requestedProtocol
+      : "https";
+  let origin = "https://track-your-hours.pages.dev";
+  if (host) {
+    try {
+      origin = new URL(`${protocol}://${host}`).origin;
+    } catch {
+      // Keep the canonical fallback when a proxy supplies a malformed host.
+    }
+  }
   const image = new URL("/og-v2.png", origin).toString();
   const title = "Track Your Hours — Keep showing up";
   const description =

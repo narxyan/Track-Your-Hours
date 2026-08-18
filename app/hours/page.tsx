@@ -11,6 +11,11 @@ import {
   isTimerState,
   parseTimerState,
 } from "../../lib/timer-state";
+import { isRecoveryKey } from "../../lib/data-constraints";
+import {
+  CHANT_STORAGE,
+  parseChantingCache,
+} from "../../lib/chanting-state";
 
 type SyncState = "local" | "saving" | "saved" | "offline";
 
@@ -75,6 +80,7 @@ export default function HoursPage() {
   const [restoreKey, setRestoreKey] = useState("");
   const [vaultMessage, setVaultMessage] = useState("");
   const keyRef = useRef("");
+  const backupInputRef = useRef<HTMLInputElement>(null);
 
   const persistRemote = useCallback(async (next: TimerState, key?: string) => {
     const activeKey = key ?? keyRef.current;
@@ -192,7 +198,8 @@ export default function HoursPage() {
       requestedId !== timerState.activeId &&
       timerState.activities.some((item) => item.id === requestedId)
     ) {
-      selectActivity(requestedId);
+      const frame = window.requestAnimationFrame(() => selectActivity(requestedId));
+      return () => window.cancelAnimationFrame(frame);
     }
   }, [hydrated, selectActivity, timerState.activeId, timerState.activities]);
 
@@ -295,14 +302,22 @@ export default function HoursPage() {
   };
 
   const downloadBackup = () => {
-    let chanting: unknown = null;
-    try {
-      chanting = JSON.parse(localStorage.getItem("track-your-hours:chanting") ?? "null");
-    } catch {
-      chanting = null;
-    }
+    const chanting = parseChantingCache(localStorage.getItem(CHANT_STORAGE));
     const blob = new Blob(
-      [JSON.stringify({ recoveryKey, timers: timerState, chanting }, null, 2)],
+      [
+        JSON.stringify(
+          {
+            format: "track-your-hours-backup",
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            recoveryKey,
+            timers: timerState,
+            chanting,
+          },
+          null,
+          2,
+        ),
+      ],
       { type: "application/json" },
     );
     const url = URL.createObjectURL(blob);
@@ -311,13 +326,54 @@ export default function HoursPage() {
     anchor.download = `track-your-hours-backup-${new Date().toISOString().slice(0, 10)}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
-    setVaultMessage("Backup downloaded.");
+    setVaultMessage("Private backup downloaded. It contains your recovery key.");
+  };
+
+  const importBackup = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      setVaultMessage("That backup is too large to be valid.");
+      return;
+    }
+
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== "object") throw new Error();
+      const backup = parsed as {
+        recoveryKey?: unknown;
+        timers?: unknown;
+        chanting?: unknown;
+      };
+      if (!isRecoveryKey(backup.recoveryKey) || !isTimerState(backup.timers)) {
+        throw new Error();
+      }
+      const chanting =
+        backup.chanting == null
+          ? null
+          : parseChantingCache(JSON.stringify(backup.chanting));
+      if (backup.chanting != null && !chanting) throw new Error();
+
+      keyRef.current = backup.recoveryKey;
+      setRecoveryKey(backup.recoveryKey);
+      setTimerState(backup.timers);
+      localStorage.setItem(KEY_STORAGE, backup.recoveryKey);
+      localStorage.setItem(STATE_STORAGE, JSON.stringify(backup.timers));
+      if (chanting) {
+        localStorage.setItem(CHANT_STORAGE, JSON.stringify(chanting));
+      }
+      await persistRemote(backup.timers, backup.recoveryKey);
+      setVaultMessage("Backup restored. Chanting history will sync when you open Chanting.");
+    } catch {
+      setVaultMessage("That file is not a valid Track Your Hours backup.");
+    }
   };
 
   const useRecoveryKey = async (event: React.FormEvent) => {
     event.preventDefault();
     const candidate = restoreKey.trim();
-    if (candidate.length < 20) {
+    if (!isRecoveryKey(candidate)) {
       setVaultMessage("That recovery key is not valid.");
       return;
     }
@@ -376,7 +432,6 @@ export default function HoursPage() {
                 if (event.key === "Enter") saveName();
                 if (event.key === "Escape") setEditingName(false);
               }}
-              autoFocus
               aria-label="Activity name"
               maxLength={48}
             />
@@ -452,11 +507,10 @@ export default function HoursPage() {
       </div>
 
       {createOpen && (
-        <div className="dialog-backdrop" onMouseDown={() => setCreateOpen(false)}>
+        <div className="dialog-backdrop">
           <form
             className="dialog"
             onSubmit={createActivity}
-            onMouseDown={(event) => event.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-labelledby="create-title"
@@ -469,7 +523,6 @@ export default function HoursPage() {
               onChange={(event) => setNewName(event.target.value)}
               placeholder="Reading, writing, training…"
               maxLength={48}
-              autoFocus
               aria-label="New activity name"
             />
             <div className="dialog-actions">
@@ -485,10 +538,9 @@ export default function HoursPage() {
       )}
 
       {resetStep > 0 && (
-        <div className="dialog-backdrop" onMouseDown={() => setResetStep(0)}>
+        <div className="dialog-backdrop">
           <section
             className="dialog"
-            onMouseDown={(event) => event.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-labelledby="reset-title"
@@ -519,10 +571,9 @@ export default function HoursPage() {
       )}
 
       {vaultOpen && (
-        <div className="dialog-backdrop" onMouseDown={() => setVaultOpen(false)}>
+        <div className="dialog-backdrop">
           <section
             className="dialog vault-dialog"
-            onMouseDown={(event) => event.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-labelledby="vault-title"
@@ -531,6 +582,7 @@ export default function HoursPage() {
             <h2 id="vault-title">Keep your timers yours.</h2>
             <p className="dialog-copy">
               Your private key restores your timers if browser data is cleared or you move to another device.
+              Treat the key and downloaded backup like a password: either one can open your data.
             </p>
             <div className="recovery-key">
               <span>Recovery key</span>
@@ -538,7 +590,17 @@ export default function HoursPage() {
             </div>
             <div className="backup-actions">
               <button type="button" onClick={copyRecoveryKey}>Copy key</button>
-              <button type="button" onClick={downloadBackup}>Download backup</button>
+              <button type="button" onClick={downloadBackup}>Download private backup</button>
+              <button type="button" onClick={() => backupInputRef.current?.click()}>
+                Restore backup file
+              </button>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={importBackup}
+                hidden
+              />
             </div>
             <form className="restore-form" onSubmit={useRecoveryKey}>
               <label htmlFor="restore-key">Already have a recovery key?</label>
@@ -549,6 +611,8 @@ export default function HoursPage() {
                   onChange={(event) => setRestoreKey(event.target.value)}
                   placeholder="Paste it here"
                   autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                 />
                 <button type="submit">Restore</button>
               </div>

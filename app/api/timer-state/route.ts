@@ -1,86 +1,95 @@
-import { readTimerState, writeTimerState } from "../../../db";
+import {
+  claimAnonymousVault,
+  readTimerState,
+  writeTimerState,
+} from "../../../db";
+import {
+  type TimerState,
+  isTimerState,
+} from "../../../lib/timer-state";
+import {
+  ApiError,
+  anonymousCreationBucket,
+  apiErrorResponse,
+  enforceRateLimit,
+  getRecoveryKey,
+  hashSecret,
+  jsonResponse,
+  readJsonBody,
+  requireSameOrigin,
+} from "../../../lib/server/security";
 
-const MAX_STATE_BYTES = 512_000;
+const MAX_STATE_BYTES = 64 * 1024;
 
-function getRecoveryKey(request: Request) {
-  const authorization = request.headers.get("authorization") ?? "";
-  if (!authorization.startsWith("Bearer ")) return null;
-  const key = authorization.slice(7).trim();
-  return key.length >= 20 && key.length <= 200 ? key : null;
-}
-
-async function hashKey(key: string) {
-  const bytes = new TextEncoder().encode(key);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
-
-function isValidTimerState(value: unknown) {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as {
-    version?: unknown;
-    activeId?: unknown;
-    updatedAt?: unknown;
-    activities?: unknown;
+function cleanTimerState(state: TimerState): TimerState {
+  return {
+    version: 1,
+    activeId: state.activeId,
+    updatedAt: state.updatedAt,
+    activities: state.activities.map((activity) => ({
+      id: activity.id,
+      name: activity.name,
+      accumulatedMs: activity.accumulatedMs,
+      startedAt: activity.startedAt,
+    })),
   };
-  return (
-    candidate.version === 1 &&
-    typeof candidate.activeId === "string" &&
-    typeof candidate.updatedAt === "number" &&
-    Number.isFinite(candidate.updatedAt) &&
-    Array.isArray(candidate.activities) &&
-    candidate.activities.length > 0 &&
-    candidate.activities.every((item) => {
-      if (!item || typeof item !== "object") return false;
-      const activity = item as Record<string, unknown>;
-      return (
-        typeof activity.id === "string" &&
-        activity.id.length <= 200 &&
-        typeof activity.name === "string" &&
-        activity.name.length > 0 &&
-        activity.name.length <= 48 &&
-        typeof activity.accumulatedMs === "number" &&
-        Number.isFinite(activity.accumulatedMs) &&
-        activity.accumulatedMs >= 0 &&
-        (activity.startedAt === null ||
-          (typeof activity.startedAt === "number" &&
-            Number.isFinite(activity.startedAt)))
-      );
-    })
-  );
 }
 
 export async function GET(request: Request) {
-  const key = getRecoveryKey(request);
-  if (!key) return Response.json({ error: "Recovery key required" }, { status: 401 });
-
   try {
-    const row = await readTimerState(await hashKey(key));
-    return Response.json({ state: row ? JSON.parse(row.state) : null });
-  } catch {
-    return Response.json({ error: "Timer storage is unavailable" }, { status: 503 });
+    enforceRateLimit(request, "timer:get", 120);
+    const key = getRecoveryKey(request);
+    if (!key) throw new ApiError(401, "A valid recovery key is required");
+
+    const row = await readTimerState(await hashSecret(key));
+    let state: TimerState | null = null;
+    if (row) {
+      try {
+        const candidate: unknown = JSON.parse(row.state);
+        if (isTimerState(candidate)) state = cleanTimerState(candidate);
+      } catch {
+        state = null;
+      }
+    }
+    return jsonResponse({ state });
+  } catch (error) {
+    return apiErrorResponse(error, "Timer storage is unavailable");
   }
 }
 
 export async function PUT(request: Request) {
-  const key = getRecoveryKey(request);
-  if (!key) return Response.json({ error: "Recovery key required" }, { status: 401 });
-
   try {
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > MAX_STATE_BYTES) {
-      return Response.json({ error: "Timer state is too large" }, { status: 413 });
+    enforceRateLimit(request, "timer:put", 120);
+    requireSameOrigin(request);
+    const key = getRecoveryKey(request);
+    if (!key) throw new ApiError(401, "A valid recovery key is required");
+
+    const payload = await readJsonBody(request, MAX_STATE_BYTES);
+    if (!payload || typeof payload !== "object" || !("state" in payload)) {
+      throw new ApiError(400, "Invalid timer state");
     }
-    const payload = JSON.parse(raw) as { state?: unknown };
-    if (!isValidTimerState(payload.state)) {
-      return Response.json({ error: "Invalid timer state" }, { status: 400 });
+    const candidate = (payload as { state?: unknown }).state;
+    if (!isTimerState(candidate)) {
+      throw new ApiError(400, "Invalid timer state");
     }
-    const state = payload.state as { updatedAt: number };
-    await writeTimerState(await hashKey(key), JSON.stringify(state), state.updatedAt);
-    return Response.json({ saved: true });
-  } catch {
-    return Response.json({ error: "Timer state could not be saved" }, { status: 503 });
+
+    const keyHash = await hashSecret(key);
+    const mayWrite = await claimAnonymousVault(
+      keyHash,
+      await anonymousCreationBucket(request),
+    );
+    if (!mayWrite) {
+      throw new ApiError(
+        429,
+        "Too many new anonymous vaults were created from this network. Try again later.",
+        { "Retry-After": "3600" },
+      );
+    }
+
+    const state = cleanTimerState(candidate);
+    await writeTimerState(keyHash, JSON.stringify(state), state.updatedAt);
+    return jsonResponse({ saved: true });
+  } catch (error) {
+    return apiErrorResponse(error, "Timer state could not be saved");
   }
 }

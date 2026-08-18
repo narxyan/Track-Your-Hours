@@ -53,8 +53,10 @@ export default function ChantingPage() {
         });
         if (!response.ok) throw new Error();
         setSyncState("saved");
+        return true;
       } catch {
         setSyncState("offline");
+        return false;
       }
     },
     [],
@@ -110,7 +112,7 @@ export default function ChantingPage() {
           await persistRemote(chosenState, undefined, key);
         }
         for (const record of unsynced) {
-          await persistRemote(chosenState, record, key);
+          if (!(await persistRemote(chosenState, record, key))) break;
         }
         if (unsynced.length === 0 && remoteState) setSyncState("saved");
       } catch {
@@ -193,7 +195,7 @@ export default function ChantingPage() {
     const onOnline = async () => {
       await persistRemote(stateRef.current);
       for (const record of recordsRef.current) {
-        await persistRemote(stateRef.current, record);
+        if (!(await persistRemote(stateRef.current, record))) break;
       }
     };
     window.addEventListener("online", onOnline);
@@ -286,10 +288,9 @@ export default function ChantingPage() {
       )}
 
       {resetOpen && (
-        <div className="dialog-backdrop" onMouseDown={() => setResetOpen(false)}>
+        <div className="dialog-backdrop">
           <section
             className="dialog"
-            onMouseDown={(event) => event.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-labelledby="chant-reset-title"
