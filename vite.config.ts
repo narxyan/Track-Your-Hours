@@ -1,17 +1,20 @@
 import vinext from "vinext";
 import { defineConfig } from "vite";
 
-const LOCAL_DATABASE_ID =
-  "00000000-0000-4000-8000-000000000000";
+const PRODUCTION_DATABASE_ID =
+  "9724a9f2-15b0-45c9-8b24-20895ce6338a";
 
-const localBindingConfig = {
+const cloudflareConfig = {
   main: "./worker/index.ts",
   compatibility_flags: ["nodejs_compat"],
+  workers_dev: true,
+  preview_urls: false,
   d1_databases: [
     {
       binding: "DB",
-      database_name: "track-your-hours-local",
-      database_id: LOCAL_DATABASE_ID,
+      database_name: "track-your-hours-prod",
+      database_id: PRODUCTION_DATABASE_ID,
+      migrations_dir: "drizzle",
     },
   ],
   r2_buckets: [],
@@ -32,7 +35,7 @@ export default defineConfig(async () => {
       vinext(),
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
-        config: localBindingConfig,
+        config: cloudflareConfig,
       }),
     ],
   };
