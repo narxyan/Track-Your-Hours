@@ -1,3 +1,7 @@
+# Checkout the deployment here
+
+https://track-your-hours.track-your-hours.workers.dev/
+
 # Track Your Hours
 
 A quiet, open-source practice tracker for people who want to measure more than one thing at once. It combines a multi-activity hours timer, a calm home overview, and a 108-count mantra chanting record.
